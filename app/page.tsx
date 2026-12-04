@@ -68,6 +68,7 @@ const STORAGE_KEYS = {
   cart: "techpoint_cart",
   name: "techpoint_name",
   phone: "techpoint_phone",
+  orders: "techpoint_orders",
 };
 
 export default function Home() {
@@ -111,17 +112,57 @@ export default function Home() {
   const formatPrice = (price: number) =>
     `${new Intl.NumberFormat("ru-RU").format(price)} сум`;
 
+  const readLocalOrders = (): MyOrder[] => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.orders);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  };
+
   const loadMyOrders = useCallback(async (telegramId?: number) => {
-    if (!telegramId) return;
+    const localOrders = readLocalOrders();
+    if (localOrders.length > 0) {
+      setMyOrders(localOrders);
+    }
+
+    const trackCodes = localOrders.map((o) => o.trackCode).filter(Boolean);
+    if (!telegramId && trackCodes.length === 0) return;
+
     try {
       setLoadingOrders(true);
-      const res = await fetch(
-        `/api/my-orders?telegramId=${encodeURIComponent(String(telegramId))}`,
-        { cache: "no-store" }
-      );
+      const params = new URLSearchParams();
+      if (telegramId) params.set("telegramId", String(telegramId));
+      if (trackCodes.length > 0) params.set("trackCodes", trackCodes.join(","));
+
+      const res = await fetch(`/api/my-orders?${params.toString()}`, {
+        cache: "no-store",
+      });
       if (!res.ok) return;
       const data = await res.json();
-      setMyOrders(Array.isArray(data.orders) ? data.orders : []);
+      const serverOrders: MyOrder[] = Array.isArray(data.orders)
+        ? data.orders
+        : [];
+
+      const mergedMap = new Map<string, MyOrder>();
+      for (const o of serverOrders) {
+        if (o.trackCode) mergedMap.set(o.trackCode, o);
+      }
+      for (const o of localOrders) {
+        if (o.trackCode && !mergedMap.has(o.trackCode)) {
+          mergedMap.set(o.trackCode, o);
+        }
+      }
+      const merged = Array.from(mergedMap.values());
+      setMyOrders(merged);
+      try {
+        localStorage.setItem(STORAGE_KEYS.orders, JSON.stringify(merged));
+      } catch {
+        // Ignore storage errors
+      }
     } catch (err) {
       console.error("Failed to load orders:", err);
     } finally {
@@ -157,10 +198,8 @@ export default function Home() {
         if (prev) return prev;
         return [user.first_name, user.last_name].filter(Boolean).join(" ");
       });
-      if (user.id) {
-        loadMyOrders(user.id);
-      }
     }
+    loadMyOrders(user?.id);
   }, [loadMyOrders]);
 
   useEffect(() => {
@@ -357,13 +396,31 @@ export default function Home() {
         return;
       }
 
+      const trackCode = data.trackCode || `TP-${Date.now()}`;
+      const placedOrder: MyOrder = {
+        trackCode,
+        createdAt: new Date().toISOString(),
+        items: cart.map((i) => `${i.title} x${i.qty}`).join(", "),
+        total: String(totalPrice),
+        status: "new",
+      };
+
+      const existingLocal = readLocalOrders().filter(
+        (o) => o.trackCode !== trackCode
+      );
+      const updatedOrders = [placedOrder, ...existingLocal];
+      setMyOrders(updatedOrders);
+      try {
+        localStorage.setItem(STORAGE_KEYS.orders, JSON.stringify(updatedOrders));
+      } catch {
+        // Ignore storage errors
+      }
+
       setCart([]);
       setComment("");
-      setLastTrackCode(data.trackCode || "");
+      setLastTrackCode(trackCode);
       showToast("Заказ успешно оформлен!", "ok", 3000);
-      if (tgUser?.id) {
-        loadMyOrders(tgUser.id);
-      }
+      loadMyOrders(tgUser?.id);
     } catch (error) {
       console.error(error);
       showToast("Не удалось отправить заказ", "err", 3000);
@@ -1155,11 +1212,10 @@ export default function Home() {
             Ваш трек-код для отслеживания:{" "}
             <strong style={{ color: "#111827" }}>{lastTrackCode}</strong>
           </div>
-          <div style={{ display: "flex", gap: 8 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
             <button
               onClick={() => copyTrackCode(lastTrackCode)}
               style={{
-                flex: 1,
                 padding: 11,
                 border: "1px solid #d1d5db",
                 borderRadius: 12,
@@ -1171,21 +1227,20 @@ export default function Home() {
             >
               Скопировать код
             </button>
-            <Link
-              href={`/order-status?trackCode=${encodeURIComponent(lastTrackCode)}`}
+            <button
+              onClick={() => setActiveTab("profile")}
               style={{
-                flex: 1,
                 padding: 11,
+                border: "none",
                 borderRadius: 12,
                 background: "#111827",
                 color: "#ffffff",
                 fontWeight: 800,
-                textDecoration: "none",
-                textAlign: "center",
+                cursor: "pointer",
               }}
             >
-              Отследить
-            </Link>
+              Мои заказы
+            </button>
           </div>
         </div>
       )}
@@ -1437,15 +1492,132 @@ export default function Home() {
   const renderProfile = () => (
     <section style={{ marginBottom: 20, display: "grid", gap: 16 }}>
       <div style={whiteCardStyle}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+            marginBottom: 12,
+          }}
+        >
+          <h3 style={{ margin: 0, fontSize: 20, fontWeight: 900 }}>
+            Мои заказы
+          </h3>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <button
+              onClick={() => loadMyOrders(tgUser?.id)}
+              disabled={loadingOrders}
+              style={{
+                padding: "6px 10px",
+                borderRadius: 10,
+                border: "1px solid #d1d5db",
+                background: "#f9fafb",
+                color: "#111827",
+                fontSize: 12,
+                fontWeight: 800,
+                cursor: "pointer",
+              }}
+            >
+              {loadingOrders ? "..." : "Обновить"}
+            </button>
+            <Link
+              href="/order-status"
+              style={{
+                fontSize: 12,
+                fontWeight: 800,
+                color: "#111827",
+                textDecoration: "underline",
+              }}
+            >
+              По трек-коду
+            </Link>
+          </div>
+        </div>
+
+        {loadingOrders && myOrders.length === 0 ? (
+          <div style={{ color: "#6b7280", fontSize: 14 }}>Загрузка...</div>
+        ) : myOrders.length === 0 ? (
+          <div style={{ color: "#6b7280", fontSize: 14 }}>
+            У вас пока нет оформленных заказов. После оформления в корзине
+            заказы сразу появятся здесь.
+          </div>
+        ) : (
+          <div style={{ display: "grid", gap: 10 }}>
+            {myOrders.map((order) => (
+              <div
+                key={order.trackCode}
+                style={{
+                  background: "#f3f4f6",
+                  borderRadius: 14,
+                  padding: 12,
+                  display: "grid",
+                  gap: 6,
+                  fontSize: 14,
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: 8,
+                    fontWeight: 900,
+                  }}
+                >
+                  <span>{order.trackCode}</span>
+                  <span style={{ fontSize: 13 }}>
+                    {formatOrderStatus(order.status)}
+                  </span>
+                </div>
+                {order.items && (
+                  <div style={{ color: "#4b5563", fontSize: 13 }}>
+                    {order.items}
+                  </div>
+                )}
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    marginTop: 2,
+                  }}
+                >
+                  <div style={{ fontWeight: 800 }}>
+                    Сумма:{" "}
+                    {new Intl.NumberFormat("ru-RU").format(
+                      Number(order.total) || 0
+                    )}{" "}
+                    сум
+                  </div>
+                  <Link
+                    href={`/order-status?trackCode=${encodeURIComponent(order.trackCode)}`}
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 800,
+                      color: "#111827",
+                      textDecoration: "underline",
+                    }}
+                  >
+                    Статус →
+                  </Link>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div style={whiteCardStyle}>
         <h3
           style={{
             marginTop: 0,
             marginBottom: 14,
-            fontSize: 22,
+            fontSize: 19,
             fontWeight: 900,
           }}
         >
-          Личный кабинет
+          Мои данные
         </h3>
 
         <input
@@ -1478,82 +1650,6 @@ export default function Home() {
           <div>Фамилия: {tgUser?.last_name || "-"}</div>
           <div>Username: {tgUser?.username ? `@${tgUser.username}` : "-"}</div>
         </div>
-      </div>
-
-      <div style={whiteCardStyle}>
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            marginBottom: 12,
-          }}
-        >
-          <h3 style={{ margin: 0, fontSize: 19, fontWeight: 900 }}>
-            Мои заказы
-          </h3>
-          <Link
-            href="/order-status"
-            style={{
-              fontSize: 13,
-              fontWeight: 800,
-              color: "#111827",
-              textDecoration: "underline",
-            }}
-          >
-            Найти по трек-коду
-          </Link>
-        </div>
-
-        {loadingOrders ? (
-          <div style={{ color: "#6b7280", fontSize: 14 }}>Загрузка...</div>
-        ) : myOrders.length === 0 ? (
-          <div style={{ color: "#6b7280", fontSize: 14 }}>
-            {tgUser?.id
-              ? "У вас пока нет оформленных заказов."
-              : "Откройте приложение внутри Telegram, чтобы видеть историю заказов, или проверьте заказ по трек-коду."}
-          </div>
-        ) : (
-          <div style={{ display: "grid", gap: 10 }}>
-            {myOrders.map((order) => (
-              <div
-                key={order.trackCode}
-                style={{
-                  background: "#f3f4f6",
-                  borderRadius: 14,
-                  padding: 12,
-                  display: "grid",
-                  gap: 4,
-                  fontSize: 14,
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    fontWeight: 900,
-                  }}
-                >
-                  <span>{order.trackCode}</span>
-                  <span>{formatOrderStatus(order.status)}</span>
-                </div>
-                {order.items && (
-                  <div style={{ color: "#4b5563", fontSize: 13 }}>
-                    {order.items}
-                  </div>
-                )}
-                <div style={{ fontWeight: 800 }}>
-                  Сумма:{" "}
-                  {new Intl.NumberFormat("ru-RU").format(
-                    Number(order.total) || 0
-                  )}{" "}
-                  сум
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
       </div>
     </section>
   );
@@ -1622,20 +1718,24 @@ export default function Home() {
           </div>
         </div>
 
-        <Link
-          href="/order-status"
+        <button
+          onClick={() => {
+            setActiveTab("profile");
+            loadMyOrders(tgUser?.id);
+          }}
           style={{
             padding: "9px 12px",
             borderRadius: 12,
+            border: "none",
             background: "rgba(255,255,255,0.12)",
             color: "#ffffff",
-            textDecoration: "none",
             fontSize: 12,
             fontWeight: 800,
             whiteSpace: "nowrap",
             display: "inline-flex",
             alignItems: "center",
             gap: 6,
+            cursor: "pointer",
           }}
         >
           <svg
@@ -1648,11 +1748,14 @@ export default function Home() {
             strokeLinecap="round"
             strokeLinejoin="round"
           >
-            <circle cx="11" cy="11" r="7" />
-            <path d="M20 20l-3.5-3.5" />
+            <path d="M21 8l-9-5-9 5v8l9 5 9-5V8z" />
+            <path d="M3.3 7L12 12l8.7-5" />
+            <path d="M12 22V12" />
           </svg>
-          <span>Статус</span>
-        </Link>
+          <span>
+            Заказы{myOrders.length > 0 ? ` (${myOrders.length})` : ""}
+          </span>
+        </button>
       </header>
 
       {toast && (
@@ -1817,7 +1920,7 @@ export default function Home() {
             { key: "home", label: "Главная" },
             { key: "catalog", label: "Каталог" },
             { key: "cart", label: "Корзина" },
-            { key: "profile", label: "Кабинет" },
+            { key: "profile", label: "Заказы" },
           ] as Array<{ key: Tab; label: string }>
         ).map((item) => {
           const isActive = activeTab === item.key;
@@ -1825,7 +1928,12 @@ export default function Home() {
           return (
             <button
               key={item.key}
-              onClick={() => setActiveTab(item.key)}
+              onClick={() => {
+                setActiveTab(item.key);
+                if (item.key === "profile") {
+                  loadMyOrders(tgUser?.id);
+                }
+              }}
               style={{
                 border: "none",
                 borderRadius: 14,
