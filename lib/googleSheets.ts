@@ -1,12 +1,22 @@
 import { google } from "googleapis";
 
-export function getSpreadsheetId(): string {
+export function getCatalogSpreadsheetId(): string {
   return (
     process.env.GOOGLE_SHEETS_SPREADSHEET_ID ||
     process.env.GOOGLE_SHEET_ID ||
     ""
   );
 }
+
+export function getOrdersSpreadsheetId(): string {
+  return (
+    process.env.GOOGLE_SHEET_ID ||
+    process.env.GOOGLE_SHEETS_SPREADSHEET_ID ||
+    ""
+  );
+}
+
+export const getSpreadsheetId = getCatalogSpreadsheetId;
 
 function getGoogleAuth(readonly = false) {
   const clientEmail = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL;
@@ -51,9 +61,9 @@ export type SheetOrderRecord = {
 };
 
 export async function addOrderToSheet(order: SheetOrderInput): Promise<string> {
-  const spreadsheetId = getSpreadsheetId();
+  const spreadsheetId = getOrdersSpreadsheetId();
   if (!spreadsheetId) {
-    throw new Error("Missing GOOGLE_SHEETS_SPREADSHEET_ID / GOOGLE_SHEET_ID");
+    throw new Error("Missing GOOGLE_SHEET_ID / GOOGLE_SHEETS_SPREADSHEET_ID");
   }
 
   const sheets = google.sheets({ version: "v4", auth: getGoogleAuth(false) });
@@ -90,7 +100,7 @@ export async function updateOrderStatusInSheet(
   trackCode: string,
   status: string
 ): Promise<{ updated: boolean; telegramId: string }> {
-  const spreadsheetId = getSpreadsheetId();
+  const spreadsheetId = getOrdersSpreadsheetId();
   if (!spreadsheetId || !trackCode) {
     return { updated: false, telegramId: "" };
   }
@@ -129,7 +139,7 @@ export async function updateOrderStatusInSheet(
 export async function getOrderByTrackCode(
   trackCode: string
 ): Promise<SheetOrderRecord | null> {
-  const spreadsheetId = getSpreadsheetId();
+  const spreadsheetId = getOrdersSpreadsheetId();
   if (!spreadsheetId || !trackCode) return null;
 
   const sheets = google.sheets({ version: "v4", auth: getGoogleAuth(true) });
@@ -167,7 +177,7 @@ export async function getOrdersByFilter(
   telegramId?: string,
   trackCodes: string[] = []
 ): Promise<SheetOrderRecord[]> {
-  const spreadsheetId = getSpreadsheetId();
+  const spreadsheetId = getOrdersSpreadsheetId();
   const targetId = String(telegramId || "").trim();
   const codeSet = new Set(
     trackCodes.map((c) => c.trim().toUpperCase()).filter(Boolean)
