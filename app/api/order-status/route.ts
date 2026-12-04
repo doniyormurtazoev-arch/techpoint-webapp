@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { google } from "googleapis";
+import { getOrderByTrackCode } from "@/lib/googleSheets";
 
 export async function GET(req: Request) {
   try {
@@ -10,41 +10,23 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: "No trackCode" }, { status: 400 });
     }
 
-    const auth = new google.auth.JWT(
-      process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL,
-      undefined,
-      process.env.GOOGLE_PRIVATE_KEY?.replace(/\\n/g, "\n"),
-      ["https://www.googleapis.com/auth/spreadsheets.readonly"]
-    );
-
-    const sheets = google.sheets({ version: "v4", auth });
-
-    const res = await sheets.spreadsheets.values.get({
-      spreadsheetId: process.env.GOOGLE_SHEET_ID,
-      range: "orders!A:G",
-    });
-
-    const rows = res.data.values || [];
-
-    const order = rows.find((row: any) => row[0] === trackCode);
+    const order = await getOrderByTrackCode(trackCode);
 
     if (!order) {
       return NextResponse.json({ error: "Not found" }, { status: 404 });
     }
 
     return NextResponse.json({
-      trackCode: order[0],
-      createdAt: order[1],
-      name: order[2],
-      phone: order[3],
-      items: order[4],
-      total: order[5],
-      status: order[6],
+      trackCode: order.trackCode,
+      createdAt: order.createdAt,
+      name: order.name,
+      phone: order.phone,
+      items: order.items,
+      total: order.total,
+      status: order.status,
     });
-  } catch (error: any) {
-    return NextResponse.json(
-      { error: error?.message || "Server error" },
-      { status: 500 }
-    );
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Server error";
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }

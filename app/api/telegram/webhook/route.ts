@@ -1,15 +1,26 @@
 import { NextResponse } from "next/server";
-import { addOrderToSheet } from "@/lib/googleSheets";
+import {
+  addOrderToSheet,
+  getOrdersByTelegramId,
+  updateOrderStatusInSheet,
+} from "@/lib/googleSheets";
+import { formatOrderStatus, OrderStatusKey } from "@/lib/orderStatus";
+import {
+  answerTelegramCallback,
+  editTelegramMessageText,
+  getPublicBaseUrl,
+  sendTelegramToChat,
+} from "@/lib/telegram";
 
 export async function GET() {
   return NextResponse.json({ ok: true });
 }
 
-// 🔍 Парсим заказ из текста
 function parseOrderFromText(text: string) {
   const name = text.match(/Имя:\s*(.+)/)?.[1]?.trim() || "";
   const phone = text.match(/Телефон:\s*(.+)/)?.[1]?.trim() || "";
   const telegramId = text.match(/Telegram ID:\s*(.+)/)?.[1]?.trim() || "";
+  const trackCode = text.match(/Трек-код:\s*(TP-\d+)/)?.[1]?.trim() || "";
 
   const totalText = text.match(/Итого:\s*([\d\s]+)/)?.[1] || "0";
   const total = Number(totalText.replace(/\s/g, ""));
@@ -20,100 +31,183 @@ function parseOrderFromText(text: string) {
     .join(", ");
 
   return {
+    trackCode,
     form: { name, phone },
     items: [{ title: itemsBlock, qty: 1 }],
     totalPrice: total,
-    telegramId, // 👈 ВАЖНО
+    telegramId: /^\d+$/.test(telegramId) ? telegramId : "",
   };
 }
 
-// 🔄 Обновление статуса
-function updateStatus(text: string, statusText: string) {
+function updateStatusInMessage(text: string, statusText: string) {
   if (text.includes("Статус:")) {
     return text.replace(/Статус:.*/g, `Статус: ${statusText}`);
   }
-  return text + `\n\nСтатус: ${statusText}`;
+  return `${text}\n\nСтатус: ${statusText}`;
 }
+
+const ACTION_MAP: Record<
+  string,
+  { statusKey: OrderStatusKey; label: string; customerNotice: string }
+> = {
+  accept_order: {
+    statusKey: "accepted",
+    label: "✅ Заказ принят",
+    customerNotice: "✅ Ваш заказ подтверждён! Мы скоро приступим к сборке.",
+  },
+  reject_order: {
+    statusKey: "cancelled",
+    label: "❌ Заказ отклонён",
+    customerNotice:
+      "❌ К сожалению, заказ отклонён. Свяжитесь с менеджером для уточнения деталей.",
+  },
+  status_packing: {
+    statusKey: "packing",
+    label: "📦 Собирается",
+    customerNotice: "📦 Ваш заказ сейчас собирается и готовится к отправке.",
+  },
+  status_delivery: {
+    statusKey: "delivery",
+    label: "🚚 В доставке",
+    customerNotice: "🚚 Ваш заказ передан в доставку! Скоро с вами свяжутся.",
+  },
+  status_done: {
+    statusKey: "done",
+    label: "✅ Завершён",
+    customerNotice: "✅ Заказ завершён. Спасибо за покупку в TechPoint!",
+  },
+};
 
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const botToken = process.env.BOT_TOKEN;
+    const baseUrl = getPublicBaseUrl();
 
-    // 📦 Мои заказы
     if (body.message) {
-      const text = body.message.text;
+      const text = String(body.message.text || "").trim();
       const chatId = body.message.chat.id;
 
-      if (text === "📦 Мои заказы") {
-        await fetch(`${process.env.BASE_URL}/api/telegram/my-orders`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
+      if (text.startsWith("/start")) {
+        const welcomeText =
+          "👋 Добро пожаловать в <b>TechPoint</b>!\n\n" +
+          "Здесь вы можете выбрать технику, комплектующие и аксессуары, оформить заказ и отслеживать его статус.";
+
+        await sendTelegramToChat(chatId, welcomeText, {
+          parse_mode: "HTML",
+          reply_markup: {
+            keyboard: [
+              [
+                ...(baseUrl
+                  ? [{ text: "🛍 Открыть магазин", web_app: { url: baseUrl } }]
+                  : []),
+                { text: "📦 Мои заказы" },
+              ],
+            ],
+            resize_keyboard: true,
           },
-          body: JSON.stringify(body),
+        });
+
+        if (baseUrl) {
+          await sendTelegramToChat(chatId, "Нажмите кнопку ниже, чтобы открыть каталог:", {
+            reply_markup: {
+              inline_keyboard: [
+                [{ text: "🛍 Перейти в каталог TechPoint", web_app: { url: baseUrl } }],
+                [
+                  {
+                    text: "🔎 Проверить статус заказа",
+                    web_app: { url: `${baseUrl}/order-status` },
+                  },
+                ],
+              ],
+            },
+          });
+        }
+
+        return NextResponse.json({ ok: true });
+      }
+
+      if (text === "📦 Мои заказы" || text === "/orders") {
+        const orders = await getOrdersByTelegramId(chatId);
+
+        const ordersText = !orders.length
+          ? "❌ У вас пока нет заказов."
+          : "📦 Ваши заказы:\n\n" +
+            orders
+              .slice(0, 10)
+              .map(
+                (o, i) =>
+                  `${i + 1}. <b>${o.trackCode}</b>\nСтатус: ${formatOrderStatus(o.status)}\nСумма: ${o.total} сум`
+              )
+              .join("\n\n");
+
+        await sendTelegramToChat(chatId, ordersText, {
+          parse_mode: "HTML",
+          ...(baseUrl
+            ? {
+                reply_markup: {
+                  inline_keyboard: [
+                    [
+                      {
+                        text: "🔎 Проверить по трек-коду",
+                        web_app: { url: `${baseUrl}/order-status` },
+                      },
+                    ],
+                  ],
+                },
+              }
+            : {}),
         });
 
         return NextResponse.json({ ok: true });
       }
     }
 
-    // 📩 Кнопки (callback)
     const callback = body.callback_query;
     if (!callback) return NextResponse.json({ ok: true });
 
-    const action = callback.data;
+    const action = String(callback.data || "");
+    const mapping = ACTION_MAP[action];
+
+    if (!mapping) {
+      await answerTelegramCallback(callback.id, "Неизвестное действие");
+      return NextResponse.json({ ok: true });
+    }
+
     const chatId = callback.message.chat.id;
     const messageId = callback.message.message_id;
-    const oldText = callback.message.text || "";
+    const oldText = String(callback.message.text || "");
+    const parsed = parseOrderFromText(oldText);
 
-    let newText = oldText;
-    let answerText = "Готово";
+    let trackCode = parsed.trackCode;
+    let customerTelegramId = parsed.telegramId;
+    let newText = updateStatusInMessage(oldText, mapping.label);
 
-    // ✅ Принять
-    if (action === "accept_order") {
-      const order = parseOrderFromText(oldText); // 👈 БЕРЁМ ID ИЗ ТЕКСТА
-
-      const trackCode = await addOrderToSheet(order);
-
-      newText = updateStatus(oldText, "✅ Заказ принят");
+    if (trackCode) {
+      const sheetRes = await updateOrderStatusInSheet(trackCode, mapping.statusKey);
+      if (!sheetRes.updated && action === "accept_order") {
+        trackCode = await addOrderToSheet({
+          ...parsed,
+          trackCode,
+          status: mapping.statusKey,
+        });
+      }
+      if (!customerTelegramId && sheetRes.telegramId) {
+        customerTelegramId = sheetRes.telegramId;
+      }
+    } else if (action === "accept_order") {
+      trackCode = await addOrderToSheet({
+        ...parsed,
+        status: mapping.statusKey,
+      });
       newText += `\n\n🔎 Трек-код: ${trackCode}`;
-      answerText = "Заказ принят";
     }
 
-    // ❌ Отклонить
-    if (action === "reject_order") {
-      newText = updateStatus(oldText, "❌ Заказ отклонён");
-      answerText = "Заказ отклонён";
-    }
+    const isTerminal =
+      mapping.statusKey === "done" || mapping.statusKey === "cancelled";
 
-    // 📦 Сборка
-    if (action === "status_packing") {
-      newText = updateStatus(oldText, "📦 Собирается");
-      answerText = "Сборка";
-    }
-
-    // 🚚 Доставка
-    if (action === "status_delivery") {
-      newText = updateStatus(oldText, "🚚 В доставке");
-      answerText = "Доставка";
-    }
-
-    // ✅ Завершён
-    if (action === "status_done") {
-      newText = updateStatus(oldText, "✅ Завершён");
-      answerText = "Завершён";
-    }
-
-    // ✏️ Обновляем сообщение
-    await fetch(`https://api.telegram.org/bot${botToken}/editMessageText`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        chat_id: chatId,
-        message_id: messageId,
-        text: newText,
-        reply_markup: {
+    const nextKeyboard = isTerminal
+      ? { inline_keyboard: [] }
+      : {
           inline_keyboard: [
             [
               { text: "📦 Сборка", callback_data: "status_packing" },
@@ -121,25 +215,43 @@ export async function POST(req: Request) {
               { text: "✅ Завершить", callback_data: "status_done" },
             ],
           ],
-        },
-      }),
-    });
+        };
 
-    // ✅ Закрываем "часики" Telegram
-    await fetch(`https://api.telegram.org/bot${botToken}/answerCallbackQuery`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        callback_query_id: callback.id,
-        text: answerText,
-      }),
-    });
+    await editTelegramMessageText(chatId, messageId, newText, nextKeyboard);
+
+    if (/^\d+$/.test(customerTelegramId)) {
+      const trackLine = trackCode ? `\nТрек-код: ${trackCode}` : "";
+      await sendTelegramToChat(
+        customerTelegramId,
+        `${mapping.customerNotice}${trackLine}`,
+        {
+          ...(baseUrl && trackCode
+            ? {
+                reply_markup: {
+                  inline_keyboard: [
+                    [
+                      {
+                        text: "🔎 Статус заказа",
+                        web_app: {
+                          url: `${baseUrl}/order-status?trackCode=${trackCode}`,
+                        },
+                      },
+                    ],
+                  ],
+                },
+              }
+            : {}),
+        }
+      ).catch((err) => {
+        console.error("Failed to notify customer on status change:", err);
+      });
+    }
+
+    await answerTelegramCallback(callback.id, mapping.label);
 
     return NextResponse.json({ ok: true });
-  } catch (error: any) {
-    return NextResponse.json(
-      { error: error?.message || "Server error" },
-      { status: 500 }
-    );
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Server error";
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }

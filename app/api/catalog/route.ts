@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { google } from "googleapis";
+import { getSpreadsheetId } from "@/lib/googleSheets";
 
 type Category = {
   id: string;
@@ -27,7 +28,7 @@ export async function GET() {
   try {
     const clientEmail = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL;
     const privateKey = process.env.GOOGLE_PRIVATE_KEY?.replace(/\\n/g, "\n");
-    const spreadsheetId = process.env.GOOGLE_SHEETS_SPREADSHEET_ID;
+    const spreadsheetId = getSpreadsheetId();
 
     if (!clientEmail || !privateKey || !spreadsheetId) {
       return NextResponse.json(
@@ -35,7 +36,7 @@ export async function GET() {
           error: "Missing Google Sheets env vars",
           hasEmail: Boolean(clientEmail),
           hasPrivateKey: Boolean(privateKey),
-          hasSpreadsheetId: Boolean(spreadsheetId)
+          hasSpreadsheetId: Boolean(spreadsheetId),
         },
         { status: 500 }
       );
@@ -44,23 +45,23 @@ export async function GET() {
     const auth = new google.auth.JWT({
       email: clientEmail,
       key: privateKey,
-      scopes: ["https://www.googleapis.com/auth/spreadsheets.readonly"]
+      scopes: ["https://www.googleapis.com/auth/spreadsheets.readonly"],
     });
 
     const sheets = google.sheets({
       version: "v4",
-      auth
+      auth,
     });
 
     const [categoriesRes, productsRes] = await Promise.all([
       sheets.spreadsheets.values.get({
         spreadsheetId,
-        range: "categories!A2:D"
+        range: "categories!A2:D",
       }),
       sheets.spreadsheets.values.get({
         spreadsheetId,
-        range: "products!A2:H"
-      })
+        range: "products!A2:H",
+      }),
     ]);
 
     const categoriesRows = categoriesRes.data.values || [];
@@ -71,7 +72,7 @@ export async function GET() {
         id: row[0] || "",
         name: row[1] || "",
         active: toBool(row[2]),
-        sort: Number(row[3] || 999)
+        sort: Number(row[3] || 999),
       }))
       .filter((item) => item.id && item.name && item.active)
       .sort((a, b) => a.sort - b.sort);
@@ -85,19 +86,20 @@ export async function GET() {
         status: row[4] || "",
         description: row[5] || "",
         image: row[6] || "",
-        active: toBool(row[7])
+        active: toBool(row[7]),
       }))
       .filter((item) => item.id && item.title && item.active);
 
     return NextResponse.json({
       categories,
-      products
+      products,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
     return NextResponse.json(
       {
         error: "Failed to load catalog",
-        message: error?.message || String(error)
+        message,
       },
       { status: 500 }
     );

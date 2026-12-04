@@ -1,63 +1,188 @@
 import { google } from "googleapis";
 
-export async function addOrderToSheet(order: any) {
-  const auth = new google.auth.JWT(
-    process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL,
-    undefined,
-    process.env.GOOGLE_PRIVATE_KEY?.replace(/\\n/g, "\n"),
-    ["https://www.googleapis.com/auth/spreadsheets"]
+export function getSpreadsheetId(): string {
+  return (
+    process.env.GOOGLE_SHEETS_SPREADSHEET_ID ||
+    process.env.GOOGLE_SHEET_ID ||
+    ""
   );
+}
 
-  const sheets = google.sheets({ version: "v4", auth });
+function getGoogleAuth(readonly = false) {
+  const clientEmail = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL;
+  const privateKey = process.env.GOOGLE_PRIVATE_KEY?.replace(/\\n/g, "\n");
 
-  const trackCode = "TP-" + Date.now();
+  if (!clientEmail || !privateKey) {
+    throw new Error("Missing Google service account credentials");
+  }
+
+  return new google.auth.JWT({
+    email: clientEmail,
+    key: privateKey,
+    scopes: [
+      readonly
+        ? "https://www.googleapis.com/auth/spreadsheets.readonly"
+        : "https://www.googleapis.com/auth/spreadsheets",
+    ],
+  });
+}
+
+export type SheetOrderInput = {
+  trackCode?: string;
+  form?: {
+    name?: string;
+    phone?: string;
+  };
+  items?: Array<{ title: string; qty: number }>;
+  totalPrice?: number;
+  status?: string;
+  telegramId?: string | number;
+};
+
+export type SheetOrderRecord = {
+  trackCode: string;
+  createdAt: string;
+  name: string;
+  phone: string;
+  items: string;
+  total: string;
+  status: string;
+  telegramId: string;
+};
+
+export async function addOrderToSheet(order: SheetOrderInput): Promise<string> {
+  const spreadsheetId = getSpreadsheetId();
+  if (!spreadsheetId) {
+    throw new Error("Missing GOOGLE_SHEETS_SPREADSHEET_ID / GOOGLE_SHEET_ID");
+  }
+
+  const sheets = google.sheets({ version: "v4", auth: getGoogleAuth(false) });
+  const trackCode = order.trackCode || `TP-${Date.now()}`;
+
+  const itemsText = Array.isArray(order.items)
+    ? order.items.map((i) => `${i.title} x${i.qty}`).join(", ")
+    : "";
 
   await sheets.spreadsheets.values.append({
-    spreadsheetId: process.env.GOOGLE_SHEET_ID,
+    spreadsheetId,
     range: "orders!A:H",
     valueInputOption: "USER_ENTERED",
     requestBody: {
-    values: [
-  [
-    trackCode,
-    new Date().toISOString(),
-    order.form?.name || "",
-    order.form?.phone || "",
-    order.items?.map((i: any) => `${i.title} x${i.qty}`).join(", "),
-    order.totalPrice || 0,
-    "accepted",
-    order.telegramId || "", // 👈 добавили
-  ],
-],
+      values: [
+        [
+          trackCode,
+          new Date().toISOString(),
+          order.form?.name || "",
+          order.form?.phone || "",
+          itemsText,
+          order.totalPrice || 0,
+          order.status || "accepted",
+          order.telegramId ? String(order.telegramId) : "",
+        ],
+      ],
     },
   });
 
   return trackCode;
 }
-export async function getOrdersByTelegramId(telegramId: number) {
-  const auth = new google.auth.JWT(
-    process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL,
-    undefined,
-    process.env.GOOGLE_PRIVATE_KEY?.replace(/\\n/g, "\n"),
-    ["https://www.googleapis.com/auth/spreadsheets.readonly"]
+
+export async function updateOrderStatusInSheet(
+  trackCode: string,
+  status: string
+): Promise<{ updated: boolean; telegramId: string }> {
+  const spreadsheetId = getSpreadsheetId();
+  if (!spreadsheetId || !trackCode) {
+    return { updated: false, telegramId: "" };
+  }
+
+  const sheets = google.sheets({ version: "v4", auth: getGoogleAuth(false) });
+  const res = await sheets.spreadsheets.values.get({
+    spreadsheetId,
+    range: "orders!A:H",
+  });
+
+  const rows = res.data.values || [];
+  const idx = rows.findIndex(
+    (row) => String(row[0] || "").trim() === trackCode.trim()
   );
 
-  const sheets = google.sheets({ version: "v4", auth });
+  if (idx === -1) {
+    return { updated: false, telegramId: "" };
+  }
 
+  const rowNumber = idx + 1;
+  await sheets.spreadsheets.values.update({
+    spreadsheetId,
+    range: `orders!G${rowNumber}`,
+    valueInputOption: "USER_ENTERED",
+    requestBody: {
+      values: [[status]],
+    },
+  });
+
+  return {
+    updated: true,
+    telegramId: String(rows[idx]?.[7] || "").trim(),
+  };
+}
+
+export async function getOrderByTrackCode(
+  trackCode: string
+): Promise<SheetOrderRecord | null> {
+  const spreadsheetId = getSpreadsheetId();
+  if (!spreadsheetId || !trackCode) return null;
+
+  const sheets = google.sheets({ version: "v4", auth: getGoogleAuth(true) });
   const res = await sheets.spreadsheets.values.get({
-    spreadsheetId: process.env.GOOGLE_SHEET_ID,
+    spreadsheetId,
+    range: "orders!A:H",
+  });
+
+  const rows = res.data.values || [];
+  const order = rows.find(
+    (row) => String(row[0] || "").trim().toUpperCase() === trackCode.trim().toUpperCase()
+  );
+
+  if (!order) return null;
+
+  return {
+    trackCode: String(order[0] || ""),
+    createdAt: String(order[1] || ""),
+    name: String(order[2] || ""),
+    phone: String(order[3] || ""),
+    items: String(order[4] || ""),
+    total: String(order[5] || ""),
+    status: String(order[6] || ""),
+    telegramId: String(order[7] || ""),
+  };
+}
+
+export async function getOrdersByTelegramId(
+  telegramId: string | number
+): Promise<SheetOrderRecord[]> {
+  const spreadsheetId = getSpreadsheetId();
+  const targetId = String(telegramId || "").trim();
+  if (!spreadsheetId || !targetId) return [];
+
+  const sheets = google.sheets({ version: "v4", auth: getGoogleAuth(true) });
+  const res = await sheets.spreadsheets.values.get({
+    spreadsheetId,
     range: "orders!A:H",
   });
 
   const rows = res.data.values || [];
 
-  const orders = rows
-    .filter((row: any) => String(row[7]) === String(telegramId))
-    .map((row: any) => ({
-      trackCode: row[0],
-      status: row[6],
-      total: row[5],
-    }));
-
-  return orders;
+  return rows
+    .filter((row) => String(row[7] || "").trim() === targetId)
+    .map((row) => ({
+      trackCode: String(row[0] || ""),
+      createdAt: String(row[1] || ""),
+      name: String(row[2] || ""),
+      phone: String(row[3] || ""),
+      items: String(row[4] || ""),
+      total: String(row[5] || ""),
+      status: String(row[6] || ""),
+      telegramId: String(row[7] || ""),
+    }))
+    .reverse();
 }

@@ -1,15 +1,18 @@
 import { NextResponse } from "next/server";
 import { getOrdersByTelegramId } from "@/lib/googleSheets";
+import { formatOrderStatus } from "@/lib/orderStatus";
+import { sendTelegramToChat } from "@/lib/telegram";
 
 export async function POST(req: Request) {
   try {
     const body = await req.json();
+    const chatId = body?.message?.chat?.id;
 
-    const chatId = body.message.chat.id;
+    if (!chatId) {
+      return NextResponse.json({ error: "Missing chat.id" }, { status: 400 });
+    }
 
     const orders = await getOrdersByTelegramId(chatId);
-
-    const botToken = process.env.BOT_TOKEN;
 
     let text = "📦 Ваши заказы:\n\n";
 
@@ -17,29 +20,19 @@ export async function POST(req: Request) {
       text = "❌ У вас пока нет заказов";
     } else {
       text += orders
+        .slice(0, 10)
         .map(
-          (o: any, i: number) =>
-            `${i + 1}. ${o.trackCode}\nСтатус: ${o.status}\nСумма: ${o.total} сум`
+          (o, i) =>
+            `${i + 1}. ${o.trackCode}\nСтатус: ${formatOrderStatus(o.status)}\nСумма: ${o.total} сум`
         )
         .join("\n\n");
     }
 
-    await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        chat_id: chatId,
-        text,
-      }),
-    });
+    await sendTelegramToChat(chatId, text);
 
     return NextResponse.json({ ok: true });
-  } catch (error: any) {
-    return NextResponse.json(
-      { error: error?.message || "Server error" },
-      { status: 500 }
-    );
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Server error";
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }
