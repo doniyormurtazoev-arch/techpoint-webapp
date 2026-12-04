@@ -160,9 +160,20 @@ export async function getOrderByTrackCode(
 export async function getOrdersByTelegramId(
   telegramId: string | number
 ): Promise<SheetOrderRecord[]> {
+  return getOrdersByFilter(String(telegramId || ""), []);
+}
+
+export async function getOrdersByFilter(
+  telegramId?: string,
+  trackCodes: string[] = []
+): Promise<SheetOrderRecord[]> {
   const spreadsheetId = getSpreadsheetId();
   const targetId = String(telegramId || "").trim();
-  if (!spreadsheetId || !targetId) return [];
+  const codeSet = new Set(
+    trackCodes.map((c) => c.trim().toUpperCase()).filter(Boolean)
+  );
+
+  if (!spreadsheetId || (!targetId && codeSet.size === 0)) return [];
 
   const sheets = google.sheets({ version: "v4", auth: getGoogleAuth(true) });
   const res = await sheets.spreadsheets.values.get({
@@ -173,7 +184,14 @@ export async function getOrdersByTelegramId(
   const rows = res.data.values || [];
 
   return rows
-    .filter((row) => String(row[7] || "").trim() === targetId)
+    .filter((row) => {
+      const rowCode = String(row[0] || "").trim().toUpperCase();
+      const rowTgId = String(row[7] || "").trim();
+      return (
+        (targetId && rowTgId === targetId) ||
+        (rowCode && codeSet.has(rowCode))
+      );
+    })
     .map((row) => ({
       trackCode: String(row[0] || ""),
       createdAt: String(row[1] || ""),
