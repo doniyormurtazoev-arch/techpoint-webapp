@@ -36,7 +36,11 @@ export default function OrderStatusPage() {
       const json = await res.json();
 
       if (!res.ok) {
-        setError("Заказ не найден. Проверьте трек-код.");
+        setError(
+          res.status === 404
+            ? "Заказ не найден. Проверьте трек-код."
+            : json?.error || "Ошибка сервера при проверке заказа."
+        );
         return;
       }
 
