@@ -438,50 +438,254 @@ export default function Home() {
     marginBottom: 8,
   });
 
+  const categoryCountMap = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const p of products) {
+      map[p.category] = (map[p.category] || 0) + 1;
+    }
+    return map;
+  }, [products]);
+
+  const renderCategoryIcon = (nameOrId: string) => {
+    const key = nameOrId.toLowerCase();
+    const common = {
+      width: 18,
+      height: 18,
+      viewBox: "0 0 24 24",
+      fill: "none",
+      stroke: "currentColor",
+      strokeWidth: 2,
+      strokeLinecap: "round" as const,
+      strokeLinejoin: "round" as const,
+    };
+
+    if (key.includes("мыш")) {
+      return (
+        <svg {...common}>
+          <rect x="6" y="3" width="12" height="18" rx="6" />
+          <path d="M12 7v4" />
+        </svg>
+      );
+    }
+    if (key.includes("клав")) {
+      return (
+        <svg {...common}>
+          <rect x="2" y="6" width="20" height="12" rx="2" />
+          <path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" />
+        </svg>
+      );
+    }
+    if (key.includes("науш")) {
+      return (
+        <svg {...common}>
+          <path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3" />
+        </svg>
+      );
+    }
+    if (key.includes("озу") || key.includes("пам")) {
+      return (
+        <svg {...common}>
+          <rect x="3" y="7" width="18" height="10" rx="2" />
+          <path d="M7 7v4M11 7v4M15 7v4M7 17v2M12 17v2M17 17v2" />
+        </svg>
+      );
+    }
+    if (key.includes("видео") || key.includes("gpu")) {
+      return (
+        <svg {...common}>
+          <rect x="2" y="6" width="20" height="12" rx="2" />
+          <circle cx="9" cy="12" r="2.5" />
+          <circle cx="16" cy="12" r="2.5" />
+        </svg>
+      );
+    }
+    return (
+      <svg {...common}>
+        <rect x="3" y="3" width="7" height="7" rx="1.5" />
+        <rect x="14" y="3" width="7" height="7" rx="1.5" />
+        <rect x="3" y="14" width="7" height="7" rx="1.5" />
+        <rect x="14" y="14" width="7" height="7" rx="1.5" />
+      </svg>
+    );
+  };
+
+  const renderNavIcon = (tab: Tab) => {
+    const common = {
+      width: 20,
+      height: 20,
+      viewBox: "0 0 24 24",
+      fill: "none",
+      stroke: "currentColor",
+      strokeWidth: 2,
+      strokeLinecap: "round" as const,
+      strokeLinejoin: "round" as const,
+    };
+
+    if (tab === "home") {
+      return (
+        <svg {...common}>
+          <path d="M3 10.5L12 3l9 7.5" />
+          <path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5" />
+        </svg>
+      );
+    }
+    if (tab === "catalog") {
+      return (
+        <svg {...common}>
+          <rect x="3" y="3" width="7" height="7" rx="1.5" />
+          <rect x="14" y="3" width="7" height="7" rx="1.5" />
+          <rect x="3" y="14" width="7" height="7" rx="1.5" />
+          <rect x="14" y="14" width="7" height="7" rx="1.5" />
+        </svg>
+      );
+    }
+    if (tab === "cart") {
+      return (
+        <svg {...common}>
+          <circle cx="9" cy="20" r="1.5" />
+          <circle cx="17" cy="20" r="1.5" />
+          <path d="M3 4h2l2.4 11.2a1 1 0 0 0 1 .8h9.2a1 1 0 0 0 1-.8L21 8H7" />
+        </svg>
+      );
+    }
+    return (
+      <svg {...common}>
+        <circle cx="12" cy="8" r="4" />
+        <path d="M4 20a8 8 0 0 1 16 0" />
+      </svg>
+    );
+  };
+
   const renderHome = () => (
     <>
-      <section style={{ marginBottom: 22 }}>
+      <section style={{ marginBottom: 20 }}>
         <div
           style={{
-            ...glassStyle,
-            padding: 18,
-            boxShadow: "0 10px 30px rgba(0,0,0,0.22)",
+            background:
+              "linear-gradient(135deg, rgba(255,255,255,0.10) 0%, rgba(255,255,255,0.04) 100%)",
+            border: "1px solid rgba(255,255,255,0.12)",
+            borderRadius: 20,
+            padding: 16,
+            boxShadow: "0 10px 28px rgba(0,0,0,0.22)",
           }}
         >
           <div
             style={{
-              fontSize: 16,
-              fontWeight: 600,
-              color: "#e4e4e7",
-              lineHeight: 1.5,
-              marginBottom: 16,
+              fontSize: 17,
+              fontWeight: 800,
+              color: "#ffffff",
+              lineHeight: 1.35,
+              marginBottom: 4,
             }}
           >
-            Техника, комплектующие и аксессуары в чёрно-белом стиле — быстро,
-            удобно, в одном месте.
+            Техника, комплектующие и аксессуары
+          </div>
+          <div
+            style={{
+              fontSize: 13,
+              color: "#a1a1aa",
+              lineHeight: 1.4,
+              marginBottom: 14,
+            }}
+          >
+            Быстрый заказ онлайн и доставка по Узбекистану
           </div>
 
-          <button
-            onClick={() => setActiveTab("catalog")}
-            style={{
-              width: "100%",
-              padding: 14,
-              border: "none",
-              borderRadius: 16,
-              background: "#ffffff",
-              color: "#111827",
-              fontWeight: 800,
-              fontSize: 15,
-              cursor: "pointer",
-            }}
-          >
-            Перейти в каталог
-          </button>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button
+              onClick={() => {
+                setSelectedCategory("all");
+                setActiveTab("catalog");
+              }}
+              style={{
+                flex: 1,
+                padding: "11px 14px",
+                border: "none",
+                borderRadius: 13,
+                background: "#ffffff",
+                color: "#111827",
+                fontWeight: 800,
+                fontSize: 14,
+                cursor: "pointer",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 6,
+              }}
+            >
+              <span>Открыть каталог</span>
+              <span>→</span>
+            </button>
+
+            <button
+              onClick={() => {
+                setSelectedCategory("all");
+                setActiveTab("catalog");
+              }}
+              aria-label="Поиск в каталоге"
+              style={{
+                padding: "11px 14px",
+                border: "1px solid rgba(255,255,255,0.16)",
+                borderRadius: 13,
+                background: "rgba(255,255,255,0.08)",
+                color: "#ffffff",
+                fontWeight: 700,
+                fontSize: 14,
+                cursor: "pointer",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 6,
+              }}
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <circle cx="11" cy="11" r="7" />
+                <path d="M20 20l-3.5-3.5" />
+              </svg>
+              <span>Поиск</span>
+            </button>
+          </div>
         </div>
       </section>
 
-      <section style={{ marginBottom: 24 }}>
-        <div style={sectionTitleStyle}>Категории</div>
+      <section style={{ marginBottom: 22 }}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            marginBottom: 12,
+          }}
+        >
+          <div style={{ ...sectionTitleStyle, marginBottom: 0 }}>Категории</div>
+          <button
+            onClick={() => {
+              setSelectedCategory("all");
+              setActiveTab("catalog");
+            }}
+            style={{
+              background: "transparent",
+              border: "none",
+              color: "#a1a1aa",
+              fontSize: 13,
+              fontWeight: 700,
+              cursor: "pointer",
+              padding: "4px 2px",
+            }}
+          >
+            Все →
+          </button>
+        </div>
+
         <div
           style={{
             display: "grid",
@@ -489,33 +693,135 @@ export default function Home() {
             gap: 10,
           }}
         >
-          {categories.map((cat) => (
+          {categories.map((cat) => {
+            const count = categoryCountMap[cat.id] || 0;
+            return (
+              <button
+                key={cat.id}
+                onClick={() => {
+                  setSelectedCategory(cat.id);
+                  setActiveTab("catalog");
+                }}
+                style={{
+                  background: "rgba(255,255,255,0.07)",
+                  border: "1px solid rgba(255,255,255,0.1)",
+                  color: "#ffffff",
+                  padding: "12px 13px",
+                  borderRadius: 16,
+                  textAlign: "left",
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 10,
+                }}
+              >
+                <div
+                  style={{
+                    width: 34,
+                    height: 34,
+                    borderRadius: 10,
+                    background: "rgba(255,255,255,0.1)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    flexShrink: 0,
+                    color: "#ffffff",
+                  }}
+                >
+                  {renderCategoryIcon(cat.name)}
+                </div>
+                <div style={{ minWidth: 0 }}>
+                  <div
+                    style={{
+                      fontWeight: 800,
+                      fontSize: 14,
+                      whiteSpace: "nowrap",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                    }}
+                  >
+                    {cat.name}
+                  </div>
+                  <div style={{ fontSize: 11, color: "#a1a1aa", marginTop: 1 }}>
+                    {count > 0 ? `${count} шт.` : "Смотреть"}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+
+          {categories.length % 2 === 1 && (
             <button
-              key={cat.id}
               onClick={() => {
-                setSelectedCategory(cat.id);
+                setSelectedCategory("all");
                 setActiveTab("catalog");
               }}
               style={{
-                background: "#ffffff",
-                color: "#111827",
-                padding: 14,
-                borderRadius: 18,
-                border: "none",
+                background: "rgba(255,255,255,0.04)",
+                border: "1px dashed rgba(255,255,255,0.18)",
+                color: "#e4e4e7",
+                padding: "12px 13px",
+                borderRadius: 16,
                 textAlign: "left",
-                fontWeight: 800,
                 cursor: "pointer",
-                boxShadow: "0 10px 24px rgba(0,0,0,0.14)",
+                display: "flex",
+                alignItems: "center",
+                gap: 10,
               }}
             >
-              {cat.name}
+              <div
+                style={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: 10,
+                  background: "rgba(255,255,255,0.08)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  flexShrink: 0,
+                }}
+              >
+                {renderCategoryIcon("all")}
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontWeight: 800, fontSize: 14 }}>Весь каталог</div>
+                <div style={{ fontSize: 11, color: "#a1a1aa", marginTop: 1 }}>
+                  {products.length > 0 ? `${products.length} товаров` : "Все →"}
+                </div>
+              </div>
             </button>
-          ))}
+          )}
         </div>
       </section>
 
       <section style={{ marginBottom: 26 }}>
-        <div style={sectionTitleStyle}>Хиты</div>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            marginBottom: 12,
+          }}
+        >
+          <div style={{ ...sectionTitleStyle, marginBottom: 0 }}>Хиты</div>
+          <button
+            onClick={() => {
+              setSelectedCategory("all");
+              setActiveTab("catalog");
+            }}
+            style={{
+              background: "transparent",
+              border: "none",
+              color: "#a1a1aa",
+              fontSize: 13,
+              fontWeight: 700,
+              cursor: "pointer",
+              padding: "4px 2px",
+            }}
+          >
+            Смотреть все →
+          </button>
+        </div>
 
         {loadingCatalog ? (
           <div style={{ color: "#d1d5db" }}>Загрузка каталога...</div>
@@ -1327,9 +1633,25 @@ export default function Home() {
             fontSize: 12,
             fontWeight: 800,
             whiteSpace: "nowrap",
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 6,
           }}
         >
-          🔎 Статус
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <circle cx="11" cy="11" r="7" />
+            <path d="M20 20l-3.5-3.5" />
+          </svg>
+          <span>Статус</span>
         </Link>
       </header>
 
@@ -1490,31 +1812,38 @@ export default function Home() {
           boxShadow: "0 12px 32px rgba(0,0,0,0.32)",
         }}
       >
-        {[
-          { key: "home", label: "Главная", icon: "🏠" },
-          { key: "catalog", label: "Каталог", icon: "🛍" },
-          { key: "cart", label: "Корзина", icon: "🛒" },
-          { key: "profile", label: "Кабинет", icon: "👤" },
-        ].map((item) => {
+        {(
+          [
+            { key: "home", label: "Главная" },
+            { key: "catalog", label: "Каталог" },
+            { key: "cart", label: "Корзина" },
+            { key: "profile", label: "Кабинет" },
+          ] as Array<{ key: Tab; label: string }>
+        ).map((item) => {
           const isActive = activeTab === item.key;
 
           return (
             <button
               key={item.key}
-              onClick={() => setActiveTab(item.key as Tab)}
+              onClick={() => setActiveTab(item.key)}
               style={{
                 border: "none",
                 borderRadius: 14,
-                padding: "10px 6px",
+                padding: "9px 6px",
                 background: isActive ? "#ffffff" : "transparent",
-                color: isActive ? "#111827" : "#ffffff",
+                color: isActive ? "#111827" : "#d4d4d8",
                 fontWeight: 800,
                 cursor: "pointer",
                 fontSize: 12,
                 position: "relative",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 4,
               }}
             >
-              <div style={{ fontSize: 18, marginBottom: 4 }}>{item.icon}</div>
+              <div>{renderNavIcon(item.key)}</div>
               <div>{item.label}</div>
 
               {item.key === "cart" && totalItems > 0 && (
