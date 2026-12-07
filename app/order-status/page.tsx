@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { formatOrderStatus } from "@/lib/orderStatus";
+import { formatOrderStatus, formatSum } from "@/lib/orderStatus";
 
 type OrderStatusData = {
   trackCode: string;
@@ -61,9 +61,7 @@ export default function OrderStatusPage() {
     }
   }, [fetchOrder]);
 
-  const totalText = data?.total
-    ? `${new Intl.NumberFormat("ru-RU").format(Number(data.total) || 0) || data.total} сум`
-    : "-";
+  const totalText = data?.total ? formatSum(data.total) : "-";
 
   return (
     <main
