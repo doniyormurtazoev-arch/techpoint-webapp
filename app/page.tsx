@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { formatOrderStatus } from "@/lib/orderStatus";
+import { formatOrderStatus, formatSum } from "@/lib/orderStatus";
 
 declare global {
   interface Window {
@@ -1584,11 +1584,7 @@ export default function Home() {
                   }}
                 >
                   <div style={{ fontWeight: 800 }}>
-                    Сумма:{" "}
-                    {new Intl.NumberFormat("ru-RU").format(
-                      Number(order.total) || 0
-                    )}{" "}
-                    сум
+                    Сумма: {formatSum(order.total)}
                   </div>
                   <Link
                     href={`/order-status?trackCode=${encodeURIComponent(order.trackCode)}`}
