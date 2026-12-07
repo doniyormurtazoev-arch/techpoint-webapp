@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { addOrderToSheet } from "@/lib/googleSheets";
 import {
+  buildClientContactLinks,
+  escapeHtml,
   getAdminChatIds,
   getBotToken,
   getPublicBaseUrl,
@@ -59,7 +61,7 @@ export async function POST(req: Request) {
     const itemsText = items
       .map(
         (item, index) =>
-          `${index + 1}. ${item.title} x${Math.max(1, Number(item.qty || 1))} — ${formatPrice(
+          `${index + 1}. ${escapeHtml(item.title)} x${Math.max(1, Number(item.qty || 1))} — ${formatPrice(
             Number(item.price || 0) * Math.max(1, Number(item.qty || 1))
           )}`
       )
@@ -74,6 +76,12 @@ export async function POST(req: Request) {
       "50% предоплата / 50% при получении";
     const comment = String(body.form?.comment || "").trim() || "-";
 
+    const contact = buildClientContactLinks({
+      username,
+      phone: customerPhone,
+      telegramId,
+    });
+
     const trackCode = `TP-${Date.now()}`;
 
     try {
@@ -87,25 +95,46 @@ export async function POST(req: Request) {
         totalPrice,
         status: "new",
         telegramId,
+        username: contact.usernameTag || (contact.tgIdUrl ? "Без username" : ""),
+        primaryLink: contact.primaryLink,
+        phoneLink: contact.phoneUrl,
       });
     } catch (sheetErr) {
       console.error("Failed to save initial order to Google Sheets:", sheetErr);
     }
 
+    const contactLines: string[] = [];
+    if (contact.usernameTag) {
+      contactLines.push(
+        `Username: ${escapeHtml(contact.usernameTag)} (${escapeHtml(contact.usernameUrl)})`
+      );
+    } else {
+      contactLines.push(`Username: не указан`);
+    }
+    if (contact.phoneUrl) {
+      contactLines.push(`Чат по номеру: ${escapeHtml(contact.phoneUrl)}`);
+    }
+    if (contact.tgIdUrl) {
+      contactLines.push(
+        `<a href="${contact.tgIdUrl}">💬 Открыть профиль в Telegram</a>`
+      );
+    }
+
     const message =
-      `🛒 Новый заказ TechPoint\n\n` +
+      `🛒 <b>Новый заказ TechPoint</b>\n\n` +
       `🔎 Трек-код: ${trackCode}\n` +
-      `Имя: ${customerName}\n` +
-      `Телефон: ${customerPhone}\n` +
-      `Telegram ID: ${telegramId || "-"}\n` +
-      (username ? `Username: @${username}\n` : "") +
-      `Доставка: ${deliveryMethod}\n` +
-      `Оплата: ${paymentMethod}\n` +
-      `Комментарий: ${comment}\n\n` +
+      `Имя: ${escapeHtml(customerName)}\n` +
+      `Телефон: ${escapeHtml(customerPhone)}\n` +
+      `Telegram ID: ${escapeHtml(telegramId || "-")}\n` +
+      `${contactLines.join("\n")}\n` +
+      `Доставка: ${escapeHtml(deliveryMethod)}\n` +
+      `Оплата: ${escapeHtml(paymentMethod)}\n` +
+      `Комментарий: ${escapeHtml(comment)}\n\n` +
       `${itemsText}\n\n` +
       `Всего товаров: ${totalItems}\n` +
       `Итого: ${formatPrice(totalPrice)}\n\n` +
-      `Статус: 🆕 Новый`;
+      `Статус: 🆕 Новый\n\n` +
+      `<i>💡 Чтобы написать клиенту от имени бота — ответьте (Reply) на это сообщение.</i>`;
 
     const adminReplyMarkup = {
       inline_keyboard: [
@@ -123,7 +152,11 @@ export async function POST(req: Request) {
 
     const sendResults = await Promise.all(
       adminChatIds.map((chatId) =>
-        sendTelegramToChat(chatId, message, { reply_markup: adminReplyMarkup })
+        sendTelegramToChat(chatId, message, {
+          parse_mode: "HTML",
+          disable_web_page_preview: true,
+          reply_markup: adminReplyMarkup,
+        })
       )
     );
 
