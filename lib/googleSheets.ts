@@ -47,6 +47,9 @@ export type SheetOrderInput = {
   totalPrice?: number;
   status?: string;
   telegramId?: string | number;
+  username?: string;
+  primaryLink?: string;
+  phoneLink?: string;
 };
 
 export type SheetOrderRecord = {
@@ -75,7 +78,7 @@ export async function addOrderToSheet(order: SheetOrderInput): Promise<string> {
 
   await sheets.spreadsheets.values.append({
     spreadsheetId,
-    range: "orders!A:H",
+    range: "orders!A:K",
     valueInputOption: "USER_ENTERED",
     requestBody: {
       values: [
@@ -88,6 +91,9 @@ export async function addOrderToSheet(order: SheetOrderInput): Promise<string> {
           order.totalPrice || 0,
           order.status || "accepted",
           order.telegramId ? String(order.telegramId) : "",
+          order.username || "",
+          order.primaryLink || "",
+          order.phoneLink || "",
         ],
       ],
     },

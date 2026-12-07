@@ -22,6 +22,55 @@ export function getPublicBaseUrl(): string {
   return "";
 }
 
+export function escapeHtml(value: unknown): string {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+export type ClientContactInfo = {
+  usernameTag: string;
+  usernameUrl: string;
+  phoneUrl: string;
+  tgIdUrl: string;
+  primaryLink: string;
+};
+
+export function buildClientContactLinks(params: {
+  username?: string;
+  phone?: string;
+  telegramId?: string | number;
+}): ClientContactInfo {
+  const cleanUsername = String(params.username || "")
+    .trim()
+    .replace(/^@+/, "");
+  const usernameTag = cleanUsername ? `@${cleanUsername}` : "";
+  const usernameUrl = cleanUsername ? `https://t.me/${cleanUsername}` : "";
+
+  const digits = String(params.phone || "").replace(/\D/g, "");
+  let normalizedPhone = "";
+  if (digits.length === 9) {
+    normalizedPhone = `+998${digits}`;
+  } else if (digits.length >= 10) {
+    normalizedPhone = `+${digits}`;
+  }
+  const phoneUrl = normalizedPhone ? `https://t.me/${normalizedPhone}` : "";
+
+  const cleanTgId = String(params.telegramId || "").trim();
+  const tgIdUrl = /^\d+$/.test(cleanTgId) ? `tg://user?id=${cleanTgId}` : "";
+
+  const primaryLink = usernameUrl || phoneUrl || tgIdUrl || "";
+
+  return {
+    usernameTag,
+    usernameUrl,
+    phoneUrl,
+    tgIdUrl,
+    primaryLink,
+  };
+}
+
 async function callTelegram(method: string, payload: Record<string, unknown>) {
   const token = getBotToken();
   if (!token) {
@@ -65,13 +114,15 @@ export async function editTelegramMessageText(
   chatId: string | number,
   messageId: number,
   text: string,
-  replyMarkup?: Record<string, unknown>
+  replyMarkup?: Record<string, unknown>,
+  extra?: Record<string, unknown>
 ) {
   return callTelegram("editMessageText", {
     chat_id: chatId,
     message_id: messageId,
     text,
     ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+    ...extra,
   });
 }
 
