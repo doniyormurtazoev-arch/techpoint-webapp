@@ -154,6 +154,14 @@ export async function POST(req: Request) {
       }
 
       if (text.startsWith("/start")) {
+        const fromUser = body.message.from;
+        const usernameParam = fromUser?.username
+          ? `&tguser=${encodeURIComponent(String(fromUser.username))}`
+          : "";
+        const shopUrl = baseUrl
+          ? `${baseUrl}/?tgid=${encodeURIComponent(String(chatId))}${usernameParam}`
+          : "";
+
         const welcomeText =
           "👋 Добро пожаловать в <b>TechPoint</b>!\n\n" +
           "Здесь вы можете выбрать технику, комплектующие и аксессуары, оформить заказ и отслеживать его статус.";
@@ -163,8 +171,8 @@ export async function POST(req: Request) {
           reply_markup: {
             keyboard: [
               [
-                ...(baseUrl
-                  ? [{ text: "🛍 Открыть магазин", web_app: { url: baseUrl } }]
+                ...(shopUrl
+                  ? [{ text: "🛍 Открыть магазин", web_app: { url: shopUrl } }]
                   : []),
                 { text: "📦 Мои заказы" },
               ],
@@ -173,7 +181,7 @@ export async function POST(req: Request) {
           },
         });
 
-        if (baseUrl) {
+        if (shopUrl) {
           await sendTelegramToChat(
             chatId,
             "Нажмите кнопку ниже, чтобы открыть каталог:",
@@ -183,7 +191,7 @@ export async function POST(req: Request) {
                   [
                     {
                       text: "🛍 Перейти в каталог TechPoint",
-                      web_app: { url: baseUrl },
+                      web_app: { url: shopUrl },
                     },
                   ],
                   [
