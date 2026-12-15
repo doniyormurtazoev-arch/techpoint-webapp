@@ -8,6 +8,7 @@ declare global {
   interface Window {
     Telegram?: {
       WebApp?: {
+        initData?: string;
         ready?: () => void;
         expand?: () => void;
         setHeaderColor?: (color: string) => void;
@@ -69,7 +70,57 @@ const STORAGE_KEYS = {
   name: "techpoint_name",
   phone: "techpoint_phone",
   orders: "techpoint_orders",
+  tgUser: "techpoint_tg_user",
 };
+
+function parseTelegramUserFromRaw(raw: string): TelegramUser | null {
+  if (!raw) return null;
+  try {
+    const params = new URLSearchParams(raw.replace(/^[?#]/, ""));
+    const tgWebAppData = params.get("tgWebAppData");
+    const dataParams = tgWebAppData
+      ? new URLSearchParams(tgWebAppData)
+      : params;
+    const userJson = dataParams.get("user");
+    if (!userJson) return null;
+    const parsed = JSON.parse(userJson);
+    if (parsed && parsed.id) return parsed as TelegramUser;
+  } catch {
+    // Ignore malformed hash/query
+  }
+  return null;
+}
+
+function extractTelegramUser(): TelegramUser | null {
+  if (typeof window === "undefined") return null;
+
+  const webAppUser = window.Telegram?.WebApp?.initDataUnsafe?.user;
+  if (webAppUser?.id) return webAppUser;
+
+  const initData = window.Telegram?.WebApp?.initData;
+  if (initData) {
+    const fromInitData = parseTelegramUserFromRaw(initData);
+    if (fromInitData?.id) return fromInitData;
+  }
+
+  const fromHash = parseTelegramUserFromRaw(window.location.hash || "");
+  if (fromHash?.id) return fromHash;
+
+  const fromSearch = parseTelegramUserFromRaw(window.location.search || "");
+  if (fromSearch?.id) return fromSearch;
+
+  try {
+    const cached = localStorage.getItem(STORAGE_KEYS.tgUser);
+    if (cached) {
+      const parsed = JSON.parse(cached);
+      if (parsed?.id) return parsed as TelegramUser;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+
+  return null;
+}
 
 export default function Home() {
   const [categories, setCategories] = useState<Category[]>([]);
@@ -185,21 +236,42 @@ export default function Home() {
       // Ignore storage errors in restricted webviews
     }
 
-    const tg = window.Telegram?.WebApp;
-    tg?.ready?.();
-    tg?.expand?.();
-    tg?.setHeaderColor?.("#0b0b0c");
-    tg?.setBackgroundColor?.("#0b0b0c");
+    const syncTelegramUser = () => {
+      const tg = window.Telegram?.WebApp;
+      tg?.ready?.();
+      tg?.expand?.();
+      tg?.setHeaderColor?.("#0b0b0c");
+      tg?.setBackgroundColor?.("#0b0b0c");
 
-    const user = tg?.initDataUnsafe?.user;
-    if (user) {
-      setTgUser(user);
-      setName((prev) => {
-        if (prev) return prev;
-        return [user.first_name, user.last_name].filter(Boolean).join(" ");
-      });
+      const user = extractTelegramUser();
+      if (user?.id) {
+        setTgUser(user);
+        try {
+          localStorage.setItem(STORAGE_KEYS.tgUser, JSON.stringify(user));
+        } catch {
+          // Ignore storage errors
+        }
+        setName((prev) => {
+          if (prev) return prev;
+          return [user.first_name, user.last_name].filter(Boolean).join(" ");
+        });
+        loadMyOrders(user.id);
+        return true;
+      }
+      return false;
+    };
+
+    const found = syncTelegramUser();
+    if (!found) {
+      loadMyOrders(undefined);
     }
-    loadMyOrders(user?.id);
+
+    const t1 = setTimeout(syncTelegramUser, 300);
+    const t2 = setTimeout(syncTelegramUser, 1000);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
   }, [loadMyOrders]);
 
   useEffect(() => {
@@ -357,6 +429,7 @@ export default function Home() {
       const hash = window.location.hash || "";
       const hashParams = new URLSearchParams(hash.replace("#", ""));
       const urlTelegramId = hashParams.get("tgid") || "";
+      const liveUser = extractTelegramUser() || tgUser;
 
       const payload = {
         items: cart.map((item) => ({
@@ -368,11 +441,12 @@ export default function Home() {
         })),
         totalItems,
         totalPrice,
+        initData: window.Telegram?.WebApp?.initData || "",
         customer: {
-          id: tgUser?.id || urlTelegramId || "",
-          first_name: tgUser?.first_name || "",
-          last_name: tgUser?.last_name || "",
-          username: tgUser?.username || "",
+          id: liveUser?.id || urlTelegramId || "",
+          first_name: liveUser?.first_name || "",
+          last_name: liveUser?.last_name || "",
+          username: liveUser?.username || "",
         },
         form: {
           name: name.trim(),
@@ -1642,6 +1716,7 @@ export default function Home() {
           <div style={{ fontWeight: 900, marginBottom: 8 }}>
             Данные Telegram
           </div>
+          <div>ID: {tgUser?.id || "-"}</div>
           <div>Имя: {tgUser?.first_name || "-"}</div>
           <div>Фамилия: {tgUser?.last_name || "-"}</div>
           <div>Username: {tgUser?.username ? `@${tgUser.username}` : "-"}</div>
