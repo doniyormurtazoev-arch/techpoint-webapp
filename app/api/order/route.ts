@@ -67,8 +67,26 @@ export async function POST(req: Request) {
       )
       .join("\n");
 
-    const telegramId = String(body.customer?.id || "").trim();
-    const username = String(body.customer?.username || "").trim();
+    let telegramId = String(body.customer?.id || "").trim();
+    let username = String(body.customer?.username || "").trim();
+
+    if ((!telegramId || !username) && typeof body.initData === "string" && body.initData) {
+      try {
+        const initParams = new URLSearchParams(body.initData);
+        const userJson = initParams.get("user");
+        if (userJson) {
+          const parsedUser = JSON.parse(userJson);
+          if (!telegramId && parsedUser?.id) {
+            telegramId = String(parsedUser.id).trim();
+          }
+          if (!username && parsedUser?.username) {
+            username = String(parsedUser.username).trim();
+          }
+        }
+      } catch {
+        // Ignore malformed initData
+      }
+    }
     const deliveryMethod =
       String(body.form?.delivery || "").trim() || "Доставка по городу";
     const paymentMethod =
