@@ -7,7 +7,10 @@ import {
 import { formatOrderStatus, OrderStatusKey } from "@/lib/orderStatus";
 import {
   answerTelegramCallback,
+  buildClientContactLinks,
   editTelegramMessageText,
+  escapeHtml,
+  getAdminChatIds,
   getPublicBaseUrl,
   sendTelegramToChat,
 } from "@/lib/telegram";
@@ -20,22 +23,33 @@ function parseOrderFromText(text: string) {
   const name = text.match(/Имя:\s*(.+)/)?.[1]?.trim() || "";
   const phone = text.match(/Телефон:\s*(.+)/)?.[1]?.trim() || "";
   const telegramId = text.match(/Telegram ID:\s*(.+)/)?.[1]?.trim() || "";
+  const usernameMatch = text.match(/Username:\s*(@\S+)/)?.[1]?.trim() || "";
   const trackCode = text.match(/Трек-код:\s*(TP-\d+)/)?.[1]?.trim() || "";
 
-  const totalText = text.match(/Итого:\s*([\d\s]+)/)?.[1] || "0";
-  const total = Number(totalText.replace(/\s/g, ""));
+  const totalText = text.match(/Итого:\s*([\d\s\u00A0]+)/)?.[1] || "0";
+  const total = Number(totalText.replace(/[\s\u00A0]/g, ""));
 
   const itemsBlock = text
     .split("\n")
     .filter((line) => /^\d+\.\s/.test(line))
     .join(", ");
 
+  const cleanTgId = /^\d+$/.test(telegramId) ? telegramId : "";
+  const contact = buildClientContactLinks({
+    username: usernameMatch,
+    phone,
+    telegramId: cleanTgId,
+  });
+
   return {
     trackCode,
     form: { name, phone },
     items: [{ title: itemsBlock, qty: 1 }],
     totalPrice: total,
-    telegramId: /^\d+$/.test(telegramId) ? telegramId : "",
+    telegramId: cleanTgId,
+    username: contact.usernameTag || (contact.tgIdUrl ? "Без username" : ""),
+    primaryLink: contact.primaryLink,
+    phoneLink: contact.phoneUrl,
   };
 }
 
@@ -44,6 +58,21 @@ function updateStatusInMessage(text: string, statusText: string) {
     return text.replace(/Статус:.*/g, `Статус: ${statusText}`);
   }
   return `${text}\n\nСтатус: ${statusText}`;
+}
+
+function formatAdminHtmlText(plainText: string, telegramId: string): string {
+  let html = escapeHtml(plainText);
+  if (/^\d+$/.test(telegramId)) {
+    html = html.replace(
+      /💬 Открыть профиль в Telegram/g,
+      `<a href="tg://user?id=${telegramId}">💬 Открыть профиль в Telegram</a>`
+    );
+  }
+  html = html.replace(
+    /(💡 Чтобы написать клиенту от имени бота.*)/g,
+    "<i>$1</i>"
+  );
+  return html;
 }
 
 const ACTION_MAP: Record<
@@ -86,6 +115,43 @@ export async function POST(req: Request) {
     if (body.message) {
       const text = String(body.message.text || "").trim();
       const chatId = body.message.chat.id;
+      const fromId = String(body.message.from?.id || "");
+      const adminIds = getAdminChatIds();
+      const isAdmin =
+        adminIds.includes(String(chatId)) || (fromId && adminIds.includes(fromId));
+
+      // 💬 Ответ админа клиенту через Reply на сообщение о заказе
+      if (isAdmin && body.message.reply_to_message && text) {
+        const repliedText = String(
+          body.message.reply_to_message.text ||
+            body.message.reply_to_message.caption ||
+            ""
+        );
+        const customerTgId =
+          repliedText.match(/Telegram ID:\s*(\d+)/)?.[1]?.trim() || "";
+        const trackCode =
+          repliedText.match(/Трек-код:\s*(TP-\d+)/)?.[1]?.trim() || "";
+
+        if (customerTgId) {
+          const customerMsg =
+            `💬 <b>Сообщение от магазина TechPoint${trackCode ? ` (${trackCode})` : ""}:</b>\n\n` +
+            escapeHtml(text);
+
+          const sendRes = await sendTelegramToChat(customerTgId, customerMsg, {
+            parse_mode: "HTML",
+          });
+
+          const replyConfirm = sendRes.ok
+            ? `✅ Сообщение отправлено клиенту${trackCode ? ` (${trackCode})` : ""}.`
+            : `❌ Не удалось отправить клиенту: ${sendRes.json?.description || "возможно, бот заблокирован пользователем"}`;
+
+          await sendTelegramToChat(chatId, replyConfirm, {
+            reply_to_message_id: body.message.message_id,
+          });
+
+          return NextResponse.json({ ok: true });
+        }
+      }
 
       if (text.startsWith("/start")) {
         const welcomeText =
@@ -108,19 +174,28 @@ export async function POST(req: Request) {
         });
 
         if (baseUrl) {
-          await sendTelegramToChat(chatId, "Нажмите кнопку ниже, чтобы открыть каталог:", {
-            reply_markup: {
-              inline_keyboard: [
-                [{ text: "🛍 Перейти в каталог TechPoint", web_app: { url: baseUrl } }],
-                [
-                  {
-                    text: "🔎 Проверить статус заказа",
-                    web_app: { url: `${baseUrl}/order-status` },
-                  },
+          await sendTelegramToChat(
+            chatId,
+            "Нажмите кнопку ниже, чтобы открыть каталог:",
+            {
+              reply_markup: {
+                inline_keyboard: [
+                  [
+                    {
+                      text: "🛍 Перейти в каталог TechPoint",
+                      web_app: { url: baseUrl },
+                    },
+                  ],
+                  [
+                    {
+                      text: "🔎 Проверить статус заказа",
+                      web_app: { url: `${baseUrl}/order-status` },
+                    },
+                  ],
                 ],
-              ],
-            },
-          });
+              },
+            }
+          );
         }
 
         return NextResponse.json({ ok: true });
@@ -217,7 +292,13 @@ export async function POST(req: Request) {
           ],
         };
 
-    await editTelegramMessageText(chatId, messageId, newText, nextKeyboard);
+    await editTelegramMessageText(
+      chatId,
+      messageId,
+      formatAdminHtmlText(newText, customerTelegramId),
+      nextKeyboard,
+      { parse_mode: "HTML", disable_web_page_preview: true }
+    );
 
     if (/^\d+$/.test(customerTelegramId)) {
       const trackLine = trackCode ? `\nТрек-код: ${trackCode}` : "";
