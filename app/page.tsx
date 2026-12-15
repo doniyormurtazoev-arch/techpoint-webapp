@@ -82,9 +82,17 @@ function parseTelegramUserFromRaw(raw: string): TelegramUser | null {
       ? new URLSearchParams(tgWebAppData)
       : params;
     const userJson = dataParams.get("user");
-    if (!userJson) return null;
-    const parsed = JSON.parse(userJson);
-    if (parsed && parsed.id) return parsed as TelegramUser;
+    if (userJson) {
+      const parsed = JSON.parse(userJson);
+      if (parsed && parsed.id) return parsed as TelegramUser;
+    }
+    const tgid = dataParams.get("tgid");
+    if (tgid && /^\d+$/.test(tgid)) {
+      return {
+        id: Number(tgid),
+        username: dataParams.get("tguser") || undefined,
+      };
+    }
   } catch {
     // Ignore malformed hash/query
   }
@@ -1720,6 +1728,12 @@ export default function Home() {
           <div>Имя: {tgUser?.first_name || "-"}</div>
           <div>Фамилия: {tgUser?.last_name || "-"}</div>
           <div>Username: {tgUser?.username ? `@${tgUser.username}` : "-"}</div>
+          {!tgUser?.id && (
+            <div style={{ color: "#b91c1c", fontSize: 12, marginTop: 8 }}>
+              ID не получен: открывайте магазин через кнопку в боте (/start →
+              Открыть каталог), а не как обычную ссылку.
+            </div>
+          )}
         </div>
       </div>
     </section>
